@@ -882,41 +882,107 @@ impl ::rusty_lr::parser::nonterminal::NonTerminal for NonTerminals {
 /// enum for each non-terminal and terminal symbol, that actually hold data
 #[rustfmt::skip]
 #[allow(unused_braces, unused_parens, non_snake_case, non_camel_case_types)]
+#[doc(hidden)]
 #[derive(Clone)]
-pub enum Data {
-    __terminals(Token),
-    __variant1(Expression),
-    __variant2(Vec<Expression>),
-    __variant3(Statement),
-    __variant4(statement::TranslationUnit),
-    __variant5(declarator::TypeQualifier),
-    __variant6(Declarator),
-    __variant7(declarator::SpecifierQualifier),
-    __variant8(declarator::Typename),
-    __variant9(declarator::TypeSpecifier),
-    __variant10(declarator::StorageClassSpecifier),
-    __variant11(declarator::DeclarationSpecifier),
-    __variant12(declarator::ParameterDeclaration),
-    __variant13(Vec<declarator::ParameterDeclaration>),
-    __variant14(declarator::ParameterList),
-    __variant15(bool),
-    __variant16(Vec<Declarator>),
-    __variant17(declarator::StructDeclaration),
-    __variant18(declarator::StructOrUnionSpecifier),
-    __variant19(declarator::EnumSpecifier),
-    __variant20(Vec<declarator::Enumerator>),
-    __variant21(declarator::Enumerator),
-    __variant22(declarator::DeclInit),
-    __variant23(Vec<declarator::DeclInit>),
-    __variant24(Vec<Statement>),
-    __variant25(Vec<declarator::DeclarationSpecifier>),
-    __variant26(Vec<declarator::TypeQualifier>),
-    __variant27(Vec<declarator::SpecifierQualifier>),
-    __variant28(Option<Declarator>),
-    __variant29(Option<Token>),
-    __variant30(Vec<declarator::StructDeclaration>),
+pub enum __RustyLRData<
+    __RustyLRData0,
+    __RustyLRData1,
+    __RustyLRData2,
+    __RustyLRData3,
+    __RustyLRData4,
+    __RustyLRData5,
+    __RustyLRData6,
+    __RustyLRData7,
+    __RustyLRData8,
+    __RustyLRData9,
+    __RustyLRData10,
+    __RustyLRData11,
+    __RustyLRData12,
+    __RustyLRData13,
+    __RustyLRData14,
+    __RustyLRData15,
+    __RustyLRData16,
+    __RustyLRData17,
+    __RustyLRData18,
+    __RustyLRData19,
+    __RustyLRData20,
+    __RustyLRData21,
+    __RustyLRData22,
+    __RustyLRData23,
+    __RustyLRData24,
+    __RustyLRData25,
+    __RustyLRData26,
+    __RustyLRData27,
+    __RustyLRData28,
+    __RustyLRData29,
+    __RustyLRData30,
+> {
+    __terminals(__RustyLRData0),
+    __variant1(__RustyLRData1),
+    __variant2(__RustyLRData2),
+    __variant3(__RustyLRData3),
+    __variant4(__RustyLRData4),
+    __variant5(__RustyLRData5),
+    __variant6(__RustyLRData6),
+    __variant7(__RustyLRData7),
+    __variant8(__RustyLRData8),
+    __variant9(__RustyLRData9),
+    __variant10(__RustyLRData10),
+    __variant11(__RustyLRData11),
+    __variant12(__RustyLRData12),
+    __variant13(__RustyLRData13),
+    __variant14(__RustyLRData14),
+    __variant15(__RustyLRData15),
+    __variant16(__RustyLRData16),
+    __variant17(__RustyLRData17),
+    __variant18(__RustyLRData18),
+    __variant19(__RustyLRData19),
+    __variant20(__RustyLRData20),
+    __variant21(__RustyLRData21),
+    __variant22(__RustyLRData22),
+    __variant23(__RustyLRData23),
+    __variant24(__RustyLRData24),
+    __variant25(__RustyLRData25),
+    __variant26(__RustyLRData26),
+    __variant27(__RustyLRData27),
+    __variant28(__RustyLRData28),
+    __variant29(__RustyLRData29),
+    __variant30(__RustyLRData30),
     Empty,
 }
+pub type Data = __RustyLRData<
+    Token,
+    Expression,
+    Vec<Expression>,
+    Statement,
+    statement::TranslationUnit,
+    declarator::TypeQualifier,
+    Declarator,
+    declarator::SpecifierQualifier,
+    declarator::Typename,
+    declarator::TypeSpecifier,
+    declarator::StorageClassSpecifier,
+    declarator::DeclarationSpecifier,
+    declarator::ParameterDeclaration,
+    Vec<declarator::ParameterDeclaration>,
+    declarator::ParameterList,
+    bool,
+    Vec<Declarator>,
+    declarator::StructDeclaration,
+    declarator::StructOrUnionSpecifier,
+    declarator::EnumSpecifier,
+    Vec<declarator::Enumerator>,
+    declarator::Enumerator,
+    declarator::DeclInit,
+    Vec<declarator::DeclInit>,
+    Vec<Statement>,
+    Vec<declarator::DeclarationSpecifier>,
+    Vec<declarator::TypeQualifier>,
+    Vec<declarator::SpecifierQualifier>,
+    Option<Declarator>,
+    Option<Token>,
+    Vec<declarator::StructDeclaration>,
+>;
 impl ::std::fmt::Debug for Data {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
@@ -12718,23 +12784,6 @@ impl ::rusty_lr::parser::Parser for Parser {
                     11165, 11165, 11165, 11165, 11324, 11483, 11642, 11798, 11798, 11957,
                     12116, 12275, 12434, 12503, 12503, 12509, 12578, 12581, 12650, 12653,
                 ];
-                static CAN_ACCEPT_ERROR: &[u8] = &[
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                ];
                 let num_rules = 216usize;
                 let mut rules = Vec::with_capacity(num_rules);
                 for i in 0..num_rules {
@@ -12797,18 +12846,11 @@ impl ::rusty_lr::parser::Parser for Parser {
                         reduce_map.push((term_class, rules));
                         idx += 2 + len;
                     }
-                    let can_accept_error = match CAN_ACCEPT_ERROR[i] {
-                        0 => ::rusty_lr::TriState::False,
-                        1 => ::rusty_lr::TriState::True,
-                        2 => ::rusty_lr::TriState::Maybe,
-                        _ => unreachable!(),
-                    };
                     let intermediate = ::rusty_lr::parser::state::IntermediateState {
                         shift_goto_map_term,
                         shift_goto_map_nonterm,
                         reduce_map,
                         ruleset: Vec::new(),
-                        can_accept_error,
                     };
                     state_rows.push(intermediate);
                 }
@@ -12821,15 +12863,15 @@ impl ::rusty_lr::parser::Parser for Parser {
     }
     #[doc(hidden)]
     fn __rusty_lr_parser_version() -> (usize, usize, usize) {
-        (4, 4, 0)
+        (4, 6, 0)
     }
     #[doc(hidden)]
     fn __rustylr_version() -> (usize, usize, usize) {
-        (1, 35, 0)
+        (1, 37, 0)
     }
     #[doc(hidden)]
     fn __rusty_lr_version() -> (usize, usize, usize) {
-        (4, 4, 0)
+        (4, 6, 0)
     }
 }
 

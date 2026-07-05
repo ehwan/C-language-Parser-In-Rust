@@ -164,9 +164,9 @@ checksum = "94300abf3f1ae2e2b8ffb7b58043de3d399c73fa6f4b73826402a5c457614dbe"
 
 [[package]]
 name = "rusty_lr"
-version = "4.4.0"
+version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1dabc4a9fba625674bf1cffc21144fb2cf9954b377b694ffdce1abfd0325196d"
+checksum = "3373d0bd5d90cead0d2559c9d5a69679ac96bf3183d72fd10875b43d562d02c1"
 dependencies = [
  "rusty_lr_core",
  "rusty_lr_derive",
@@ -174,9 +174,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_lr_core"
-version = "4.4.0"
+version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a78c9c0a965a05c4387660a6dd6c0a1ae89093ddaeb9c6220cc338a9bbe3921"
+checksum = "9cbbbfb18fe4ccfcb1e0aebf67c31fb3fc4d5c8f85cdb73ec541e72756501363"
 dependencies = [
  "arrayvec",
  "rustc-hash",
@@ -184,9 +184,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_lr_derive"
-version = "2.50.0"
+version = "2.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0316fc962b10f7daff3d7bf89687e42a0cf94a0d24afb2fea809fd8ef167e85e"
+checksum = "00f39dc6c33489a28a9530ad79d727743d1a3a3f9dca3e7065a38b9e4e718c67"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -195,9 +195,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_lr_parser"
-version = "4.4.0"
+version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3468b170cc34c2d5c4c7856822865436748f5c4e60ac5b4c6b1219d56d9258dd"
+checksum = "3e1acc521aa8abffa66f9db18a53f792a37ab0dc7e027c6e499952e0119a6942"
 dependencies = [
  "proc-macro2",
  "quote",

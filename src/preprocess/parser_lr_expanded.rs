@@ -927,16 +927,35 @@ impl ::rusty_lr::parser::nonterminal::NonTerminal for NonTerminals {
 /// enum for each non-terminal and terminal symbol, that actually hold data
 #[rustfmt::skip]
 #[allow(unused_braces, unused_parens, non_snake_case, non_camel_case_types)]
-pub enum Data {
-    __terminals(Token),
-    __variant1(Vec<Box<dyn PreprocessedTokenLine>>),
-    __variant2(Box<dyn PreprocessedTokenLine>),
-    __variant3(Vec<Token>),
-    __variant4(Box<dyn PreprocessorExpression>),
-    __variant5((Vec<Vec<Token>>, Vec<Token>)),
-    __variant6(Vec<Vec<Token>>),
+#[doc(hidden)]
+#[derive(Clone)]
+pub enum __RustyLRData<
+    __RustyLRData0,
+    __RustyLRData1,
+    __RustyLRData2,
+    __RustyLRData3,
+    __RustyLRData4,
+    __RustyLRData5,
+    __RustyLRData6,
+> {
+    __terminals(__RustyLRData0),
+    __variant1(__RustyLRData1),
+    __variant2(__RustyLRData2),
+    __variant3(__RustyLRData3),
+    __variant4(__RustyLRData4),
+    __variant5(__RustyLRData5),
+    __variant6(__RustyLRData6),
     Empty,
 }
+pub type Data = __RustyLRData<
+    Token,
+    Vec<Box<dyn PreprocessedTokenLine>>,
+    Box<dyn PreprocessedTokenLine>,
+    Vec<Token>,
+    Box<dyn PreprocessorExpression>,
+    (Vec<Vec<Token>>, Vec<Token>),
+    Vec<Vec<Token>>,
+>;
 impl ::std::fmt::Debug for Data {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match self {
@@ -6800,16 +6819,6 @@ impl ::rusty_lr::parser::Parser for Parser {
                     6294, 6300, 6303, 6306, 6309, 6312, 6315, 6318, 6453, 6456, 6591,
                     6591, 6594, 6597, 6597, 6597,
                 ];
-                static CAN_ACCEPT_ERROR: &[u8] = &[
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                ];
                 let num_rules = 353usize;
                 let mut rules = Vec::with_capacity(num_rules);
                 for i in 0..num_rules {
@@ -6872,18 +6881,11 @@ impl ::rusty_lr::parser::Parser for Parser {
                         reduce_map.push((term_class, rules));
                         idx += 2 + len;
                     }
-                    let can_accept_error = match CAN_ACCEPT_ERROR[i] {
-                        0 => ::rusty_lr::TriState::False,
-                        1 => ::rusty_lr::TriState::True,
-                        2 => ::rusty_lr::TriState::Maybe,
-                        _ => unreachable!(),
-                    };
                     let intermediate = ::rusty_lr::parser::state::IntermediateState {
                         shift_goto_map_term,
                         shift_goto_map_nonterm,
                         reduce_map,
                         ruleset: Vec::new(),
-                        can_accept_error,
                     };
                     state_rows.push(intermediate);
                 }
@@ -6896,15 +6898,15 @@ impl ::rusty_lr::parser::Parser for Parser {
     }
     #[doc(hidden)]
     fn __rusty_lr_parser_version() -> (usize, usize, usize) {
-        (4, 4, 0)
+        (4, 6, 0)
     }
     #[doc(hidden)]
     fn __rustylr_version() -> (usize, usize, usize) {
-        (1, 35, 0)
+        (1, 37, 0)
     }
     #[doc(hidden)]
     fn __rusty_lr_version() -> (usize, usize, usize) {
-        (4, 4, 0)
+        (4, 6, 0)
     }
 }
 
