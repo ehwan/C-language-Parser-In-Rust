@@ -1,5 +1,7 @@
 #![allow(non_camel_case_types)]
 
+use std::collections::HashMap;
+
 use super::declarator;
 use super::declarator::Declarator;
 use super::expression;
@@ -9,25 +11,130 @@ use super::statement::Statement;
 
 use crate::token::Token;
 
-%%
-// lr1! {
+#[derive(Debug, Clone)]
+pub struct ParserState {
+    scopes: Vec<HashMap<String, bool>>,
+}
 
-%lalr;
+impl Default for ParserState {
+    fn default() -> Self {
+        Self {
+            scopes: vec![HashMap::new()],
+        }
+    }
+}
+
+impl ParserState {
+    pub fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    pub fn pop_scope(&mut self) {
+        if self.scopes.len() > 1 {
+            self.scopes.pop();
+        }
+    }
+
+    pub fn define_typename(&mut self, name: String) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name, true);
+        }
+    }
+
+    pub fn define_value(&mut self, name: String) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name, false);
+        }
+    }
+
+    pub fn is_typename(&self, name: &str) -> bool {
+        for scope in self.scopes.iter().rev() {
+            if let Some(&is_type) = scope.get(name) {
+                return is_type;
+            }
+        }
+        false
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ParseSemanticError {
+    NotATypeName(String),
+    TypeNameAsExpression(String),
+}
+
+fn unary_expr(op: expression::ExprUnaryOperator, src: Expression) -> Expression {
+    Expression::Unary(expression::ExprUnary {
+        op,
+        src: Box::new(src),
+    })
+}
+
+fn binary_expr(
+    op: expression::ExprBinaryOperator,
+    lhs: Expression,
+    rhs: Expression,
+) -> Expression {
+    Expression::Binary(expression::ExprBinary {
+        op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+    })
+}
+
+fn wrap_pointer_qualifiers(
+    mut type_qualifiers: Vec<declarator::TypeQualifier>,
+    mut inner: Option<Declarator>,
+) -> Declarator {
+    while let Some(type_qual) = type_qualifiers.pop() {
+        inner = Some(match type_qual {
+            declarator::TypeQualifier::Const => Declarator::Const(declarator::DeclConst {
+                declarator: inner.map(Box::new),
+            }),
+            declarator::TypeQualifier::Volatile => {
+                Declarator::Volatile(declarator::DeclVolatile {
+                    declarator: inner.map(Box::new),
+                })
+            }
+        });
+    }
+    Declarator::Pointer(declarator::DeclPointer {
+        declarator: inner.map(Box::new),
+    })
+}
+
+fn declarator_name(decl: &Declarator) -> Option<String> {
+    match decl {
+        Declarator::Identifier(d) => Some(d.name.clone()),
+        Declarator::Const(d) => d.declarator.as_deref().and_then(declarator_name),
+        Declarator::Pointer(d) => d.declarator.as_deref().and_then(declarator_name),
+        Declarator::Volatile(d) => d.declarator.as_deref().and_then(declarator_name),
+        Declarator::ArrayFixed(d) => d.declarator.as_deref().and_then(declarator_name),
+        Declarator::ArrayUnbounded(d) => d.declarator.as_deref().and_then(declarator_name),
+        Declarator::Function(d) => d.declarator.as_deref().and_then(declarator_name),
+        Declarator::BitField(d) => d.declarator.as_deref().and_then(declarator_name),
+    }
+}
+
+%%
+
 %glr;
 
 %tokentype Token;
+%userdata ParserState;
+%error ParseSemanticError;
 
-%token ident Token::Identifier(_);
+%token ident Token::Identifier(ident);
 %token lparen Token::LeftParen;
 %token rparen Token::RightParen;
-%token string_literal Token::StringLiteral(_);
-%token constant_character Token::ConstantCharacter(_);
-%token constant_integer Token::ConstantInteger(_);
-%token constant_long Token::ConstantLong(_);
-%token constant_unsigned_integer Token::ConstantUnsignedInteger(_);
-%token constant_unsigned_long Token::ConstantUnsignedLong(_);
-%token constant_float Token::ConstantFloat(_);
-%token constant_double Token::ConstantDouble(_);
+%token string_literal Token::StringLiteral(string_literal);
+%token constant_character Token::ConstantCharacter(constant_character);
+%token constant_integer Token::ConstantInteger(constant_integer);
+%token constant_long Token::ConstantLong(constant_long);
+%token constant_unsigned_integer Token::ConstantUnsignedInteger(constant_unsigned_integer);
+%token constant_unsigned_long Token::ConstantUnsignedLong(constant_unsigned_long);
+%token constant_float Token::ConstantFloat(constant_float);
+%token constant_double Token::ConstantDouble(constant_double);
 %token lbracket Token::LeftBracket;
 %token rbracket Token::RightBracket;
 %token lbrace Token::LeftBrace;
@@ -108,694 +215,366 @@ use crate::token::Token;
 %precedence IFSTMT;
 %left else_;
 
+%left or_op;
+%left and_op;
+%left pipe;
+%left caret;
+%left ampersand;
+%left eq ne;
+%left less greater le ge;
+%left left_op right_op;
+%left plus minus;
+%left star slash percent;
+
+%allow unit_production_eliminated(Ident);
+%allow shift_reduce_conflict_resolved;
+%allow shift_reduce_conflict_glr(ident);
+%allow shift_reduce_conflict_glr(comma);
+%allow reduce_reduce_conflict_glr([lparen rparen lbracket star semicolon]);
+
 %start translation_unit;
 
-
-Constant(Expression)
-    : constant_character {
-        if let Token::ConstantCharacter(value) = constant_character {
-            Expression::ConstantCharacter(expression::ExprConstantCharacter{ value })
-        } else {
-            unreachable!()
-        }
-    }
-    | constant_integer {
-        if let Token::ConstantInteger(value) = constant_integer {
-            Expression::ConstantInteger(expression::ExprConstantInteger{ value })
-        } else {
-            unreachable!()
-        }
-    }
-    | constant_long {
-        if let Token::ConstantLong(value) = constant_long {
-            Expression::ConstantLong(expression::ExprConstantLong{ value })
-        } else {
-            unreachable!()
-        }
-    }
-    | constant_unsigned_integer {
-        if let Token::ConstantUnsignedInteger(value) = constant_unsigned_integer {
-            Expression::ConstantUnsignedInteger(expression::ExprConstantUnsignedInteger{ value })
-        } else {
-            unreachable!()
-        }
-    }
-    | constant_unsigned_long {
-        if let Token::ConstantUnsignedLong(value) = constant_unsigned_long {
-            Expression::ConstantUnsignedLong(expression::ExprConstantUnsignedLong{ value })
-        } else {
-            unreachable!()
-        }
-    }
-    | constant_float {
-        if let Token::ConstantFloat(value) = constant_float {
-            Expression::ConstantFloat(expression::ExprConstantFloat{ value })
-        } else {
-            unreachable!()
-        }
-    }
-    | constant_double {
-        if let Token::ConstantDouble(value) = constant_double {
-            Expression::ConstantDouble(expression::ExprConstantDouble{ value })
-        } else {
-            unreachable!()
-        }
+Ident(String)
+    : ident {
+        let $ident = ident else { unreachable!() };
+        ident
     }
     ;
 
+Constant(box Expression)
+    : constant_character {
+        let $constant_character = constant_character else { unreachable!() };
+        Expression::ConstantCharacter(expression::ExprConstantCharacter { value: constant_character })
+    }
+    | constant_integer {
+        let $constant_integer = constant_integer else { unreachable!() };
+        Expression::ConstantInteger(expression::ExprConstantInteger { value: constant_integer })
+    }
+    | constant_long {
+        let $constant_long = constant_long else { unreachable!() };
+        Expression::ConstantLong(expression::ExprConstantLong { value: constant_long })
+    }
+    | constant_unsigned_integer {
+        let $constant_unsigned_integer = constant_unsigned_integer else { unreachable!() };
+        Expression::ConstantUnsignedInteger(expression::ExprConstantUnsignedInteger { value: constant_unsigned_integer })
+    }
+    | constant_unsigned_long {
+        let $constant_unsigned_long = constant_unsigned_long else { unreachable!() };
+        Expression::ConstantUnsignedLong(expression::ExprConstantUnsignedLong { value: constant_unsigned_long })
+    }
+    | constant_float {
+        let $constant_float = constant_float else { unreachable!() };
+        Expression::ConstantFloat(expression::ExprConstantFloat { value: constant_float })
+    }
+    | constant_double {
+        let $constant_double = constant_double else { unreachable!() };
+        Expression::ConstantDouble(expression::ExprConstantDouble { value: constant_double })
+    }
+    ;
 
-primary_expression(Expression)
+primary_expression(box Expression)
     : ident {
-        if let Token::Identifier(name) = ident {
-            Expression::Identifier(expression::ExprIdentifier{ name })
-        } else {
-            unreachable!()
+        let $ident = ident else { unreachable!() };
+        if data.is_typename(&ident) {
+            return Err(ParseSemanticError::TypeNameAsExpression(ident));
         }
+        Expression::Identifier(expression::ExprIdentifier { name: ident })
     }
     | Constant
     | string_literal {
-        if let Token::StringLiteral(value) = string_literal {
-            Expression::String(expression::ExprString { value })
-        } else {
-            unreachable!()
-        }
+        let $string_literal = string_literal else { unreachable!() };
+        Expression::String(expression::ExprString { value: string_literal })
     }
     | lparen! expression rparen!
     ;
 
-
-postfix_expression(Expression)
+postfix_expression(box Expression)
     : primary_expression
     | postfix_expression lbracket! expression rbracket! {
-        Expression::Bracket(expression::ExprBracket{
+        Expression::Bracket(expression::ExprBracket {
             src: Box::new(postfix_expression),
             index: Box::new(expression),
         })
     }
-    | postfix_expression lparen rparen {
-        Expression::Paren(expression::ExprParen{
+    | postfix_expression lparen! args=$sep(assignment_expression, comma!, *) rparen! {
+        Expression::Paren(expression::ExprParen {
             src: Box::new(postfix_expression),
-            args: Vec::new(),
+            args,
         })
     }
-    | postfix_expression lparen! argument_expression_list rparen! {
-        Expression::Paren(expression::ExprParen{
+    | postfix_expression dot! member=Ident {
+        Expression::Member(expression::ExprMember {
             src: Box::new(postfix_expression),
-            args: argument_expression_list,
+            member,
         })
     }
-    | postfix_expression dot! ident {
-        if let Token::Identifier(name) = ident {
-            Expression::Member(expression::ExprMember{
-                src: Box::new(postfix_expression),
-                member: name,
-            })
-        } else {
-            unreachable!()
-        }
-    }
-    | postfix_expression ptr_op ident {
-        if let Token::Identifier(name) = ident {
-            Expression::Arrow(expression::ExprArrow{
-                src: Box::new(postfix_expression),
-                member: name,
-            })
-        } else {
-            unreachable!()
-        }
-    }
-    | postfix_expression inc_op {
-        Expression::Unary(expression::ExprUnary {
-            op: expression::ExprUnaryOperator::IncrementPost,
+    | postfix_expression ptr_op! member=Ident {
+        Expression::Arrow(expression::ExprArrow {
             src: Box::new(postfix_expression),
+            member,
         })
     }
-    | postfix_expression dec_op {
-        Expression::Unary(expression::ExprUnary{
-            op: expression::ExprUnaryOperator::DecrementPost,
-            src: Box::new(postfix_expression),
-        })
+    | postfix_expression inc_op! {
+        unary_expr(expression::ExprUnaryOperator::IncrementPost, postfix_expression)
+    }
+    | postfix_expression dec_op! {
+        unary_expr(expression::ExprUnaryOperator::DecrementPost, postfix_expression)
     }
     ;
 
-
-argument_expression_list(Vec<Expression>)
-    : assignment_expression {
-        vec![assignment_expression]
-    }
-    | argument_expression_list comma! assignment_expression {
-        argument_expression_list.push(assignment_expression);
-        argument_expression_list
-    }
-    ;
-
-
-unary_expression(Expression)
+unary_expression(box Expression)
     : postfix_expression
-    | inc_op! unary_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::IncrementPre,
-            src: Box::new(unary_expression),
-        })
-    }
-    | dec_op! unary_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::DecrementPre,
-            src: Box::new(unary_expression),
-        })
-    }
-    | ampersand! cast_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::AddressOf,
-            src: Box::new(cast_expression),
-        })
-    }
-    | star! cast_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::Dereference,
-            src: Box::new(cast_expression),
-        })
-    }
-    | plus! cast_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::Plus,
-            src: Box::new(cast_expression),
-        })
-    }
-    | minus! cast_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::Minus,
-            src: Box::new(cast_expression),
-        })
-    }
-    | tilde! cast_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::BitwiseNot,
-            src: Box::new(cast_expression),
-        })
-    }
-    | exclamation! cast_expression {
-        Expression::Unary( expression::ExprUnary{
-            op: expression::ExprUnaryOperator::LogicalNot,
-            src: Box::new(cast_expression),
-        })
-    }
+    | inc_op! unary_expression { unary_expr(expression::ExprUnaryOperator::IncrementPre, unary_expression) }
+    | dec_op! unary_expression { unary_expr(expression::ExprUnaryOperator::DecrementPre, unary_expression) }
+    | ampersand! cast_expression { unary_expr(expression::ExprUnaryOperator::AddressOf, cast_expression) }
+    | star! cast_expression { unary_expr(expression::ExprUnaryOperator::Dereference, cast_expression) }
+    | plus! cast_expression { unary_expr(expression::ExprUnaryOperator::Plus, cast_expression) }
+    | minus! cast_expression { unary_expr(expression::ExprUnaryOperator::Minus, cast_expression) }
+    | tilde! cast_expression { unary_expr(expression::ExprUnaryOperator::BitwiseNot, cast_expression) }
+    | exclamation! cast_expression { unary_expr(expression::ExprUnaryOperator::LogicalNot, cast_expression) }
     | sizeof! unary_expression {
-        Expression::SizeofExpr(expression::ExprSizeOfExpr{
+        Expression::SizeofExpr(expression::ExprSizeOfExpr {
             expr: Box::new(unary_expression),
         })
     }
     | sizeof! lparen! type_name rparen! {
-        Expression::SizeofType( expression::ExprSizeOfType{
+        Expression::SizeofType(expression::ExprSizeOfType {
             typename: type_name,
         })
     }
     ;
 
-cast_expression(Expression)
+cast_expression(box Expression)
     : unary_expression
     | lparen! type_name rparen! cast_expression {
-        Expression::Cast( expression::ExprCast{
+        Expression::Cast(expression::ExprCast {
             src: Box::new(cast_expression),
             typename: type_name,
         })
     }
     ;
 
-
-multiplicative_expression( Expression )
+binary_expression(box Expression)
     : cast_expression
-    | multiplicative_expression star cast_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Mul,
-            lhs: Box::new(multiplicative_expression),
-            rhs: Box::new(cast_expression),
-        })
-    }
-    | multiplicative_expression slash cast_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Div,
-            lhs: Box::new(multiplicative_expression),
-            rhs: Box::new(cast_expression),
-        })
-    }
-    | multiplicative_expression percent cast_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Mod,
-            lhs: Box::new(multiplicative_expression),
-            rhs: Box::new(cast_expression),
+    | lhs=binary_expression star! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::Mul, lhs, rhs) }
+    | lhs=binary_expression slash! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::Div, lhs, rhs) }
+    | lhs=binary_expression percent! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::Mod, lhs, rhs) }
+    | lhs=binary_expression plus! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::Add, lhs, rhs) }
+    | lhs=binary_expression minus! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::Sub, lhs, rhs) }
+    | lhs=binary_expression left_op! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::ShiftLeft, lhs, rhs) }
+    | lhs=binary_expression right_op! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::ShiftRight, lhs, rhs) }
+    | lhs=binary_expression less! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::LessThan, lhs, rhs) }
+    | lhs=binary_expression greater! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::GreaterThan, lhs, rhs) }
+    | lhs=binary_expression le! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::LessThanOrEqual, lhs, rhs) }
+    | lhs=binary_expression ge! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::GreaterThanOrEqual, lhs, rhs) }
+    | lhs=binary_expression eq! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::Equal, lhs, rhs) }
+    | lhs=binary_expression ne! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::NotEqual, lhs, rhs) }
+    | lhs=binary_expression ampersand! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::BitwiseAnd, lhs, rhs) }
+    | lhs=binary_expression caret! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::BitwiseXor, lhs, rhs) }
+    | lhs=binary_expression pipe! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::BitwiseOr, lhs, rhs) }
+    | lhs=binary_expression and_op! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::LogicalAnd, lhs, rhs) }
+    | lhs=binary_expression or_op! rhs=binary_expression { binary_expr(expression::ExprBinaryOperator::LogicalOr, lhs, rhs) }
+    ;
+
+conditional_expression(box Expression)
+    : binary_expression
+    | cond=binary_expression question! then_expr=expression colon! else_expr=conditional_expression {
+        Expression::Conditional(expression::ExprConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(then_expr),
+            else_expr: Box::new(else_expr),
         })
     }
     ;
 
-
-additive_expression( Expression )
-    : multiplicative_expression
-    | additive_expression plus multiplicative_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Add,
-            lhs: Box::new(additive_expression),
-            rhs: Box::new(multiplicative_expression),
-        })
-    }
-    | additive_expression minus multiplicative_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Sub,
-            lhs: Box::new(additive_expression),
-            rhs: Box::new(multiplicative_expression),
-        })
-    }
-    ;
-
-shift_expression( Expression )
-    : additive_expression
-    | shift_expression left_op additive_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::ShiftLeft,
-            lhs: Box::new(shift_expression),
-            rhs: Box::new(additive_expression),
-        })
-    }
-    | shift_expression right_op additive_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::ShiftRight,
-            lhs: Box::new(shift_expression),
-            rhs: Box::new(additive_expression),
-        })
-    }
-    ;
-
-
-relational_expression(Expression)
-    : shift_expression
-    | relational_expression less shift_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::LessThan,
-            lhs: Box::new(relational_expression),
-            rhs: Box::new(shift_expression),
-        })
-    }
-    | relational_expression greater shift_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::GreaterThan,
-            lhs: Box::new(relational_expression),
-            rhs: Box::new(shift_expression),
-        })
-    }
-    | relational_expression le shift_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::LessThanOrEqual,
-            lhs: Box::new(relational_expression),
-            rhs: Box::new(shift_expression),
-        })
-    }
-    | relational_expression ge shift_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::GreaterThanOrEqual,
-            lhs: Box::new(relational_expression),
-            rhs: Box::new(shift_expression),
-        })
-    }
-    ;
-
-
-equality_expression( Expression )
-    : relational_expression
-    | equality_expression eq relational_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Equal,
-            lhs: Box::new(equality_expression),
-            rhs: Box::new(relational_expression),
-        })
-    }
-    | equality_expression ne relational_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::NotEqual,
-            lhs: Box::new(equality_expression),
-            rhs: Box::new(relational_expression),
-        })
-    }
-    ;
-
-
-and_expression( Expression )
-    : equality_expression
-    | and_expression ampersand equality_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::BitwiseAnd,
-            lhs: Box::new(and_expression),
-            rhs: Box::new(equality_expression),
-        })
-    }
-    ;
-
-
-exclusive_or_expression ( Expression )
-     : and_expression
-     | exclusive_or_expression caret and_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::BitwiseXor,
-            lhs: Box::new(exclusive_or_expression),
-            rhs: Box::new(and_expression),
-        })
-    }
-     ;
-
-inclusive_or_expression( Expression )
-    : exclusive_or_expression
-    | inclusive_or_expression pipe exclusive_or_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::BitwiseOr,
-            lhs: Box::new(inclusive_or_expression),
-            rhs: Box::new(exclusive_or_expression),
-        })
-    }
-    ;
-
-
-logical_and_expression( Expression )
-    : inclusive_or_expression
-    | logical_and_expression and_op inclusive_or_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::LogicalAnd,
-            lhs: Box::new(logical_and_expression),
-            rhs: Box::new(inclusive_or_expression),
-        })
-    }
-    ;
-
-
-logical_or_expression( Expression )
-    : logical_and_expression
-    | logical_or_expression or_op logical_and_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::LogicalOr,
-            lhs: Box::new(logical_or_expression),
-            rhs: Box::new(logical_and_expression),
-        })
-    }
-    ;
-
-conditional_expression( Expression )
-    : logical_or_expression
-    | logical_or_expression question! expression colon! conditional_expression {
-        Expression::Conditional( expression::ExprConditional{
-            cond: Box::new(logical_or_expression),
-            then_expr: Box::new(expression),
-            else_expr: Box::new(conditional_expression),
-        })
-    }
-    ;
-
-assignment_expression( Expression )
+assignment_expression(box Expression)
     : conditional_expression
-    | unary_expression assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Assign(false),
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression mul_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::MulAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression div_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::DivAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression mod_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::ModAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression add_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::AddAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression sub_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::SubAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression left_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::ShiftLeftAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression right_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::ShiftRightAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression and_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::BitwiseAndAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression xor_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::BitwiseXorAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
-    | unary_expression or_assign assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::BitwiseOrAssign,
-            lhs: Box::new(unary_expression),
-            rhs: Box::new(assignment_expression),
-        })
-    }
+    | lhs=unary_expression assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::Assign(false), lhs, rhs) }
+    | lhs=unary_expression mul_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::MulAssign, lhs, rhs) }
+    | lhs=unary_expression div_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::DivAssign, lhs, rhs) }
+    | lhs=unary_expression mod_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::ModAssign, lhs, rhs) }
+    | lhs=unary_expression add_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::AddAssign, lhs, rhs) }
+    | lhs=unary_expression sub_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::SubAssign, lhs, rhs) }
+    | lhs=unary_expression left_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::ShiftLeftAssign, lhs, rhs) }
+    | lhs=unary_expression right_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::ShiftRightAssign, lhs, rhs) }
+    | lhs=unary_expression and_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::BitwiseAndAssign, lhs, rhs) }
+    | lhs=unary_expression xor_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::BitwiseXorAssign, lhs, rhs) }
+    | lhs=unary_expression or_assign! rhs=assignment_expression { binary_expr(expression::ExprBinaryOperator::BitwiseOrAssign, lhs, rhs) }
     ;
 
-expression( Expression )
+expression(box Expression)
     : assignment_expression
-    | expression comma assignment_expression {
-        Expression::Binary( expression::ExprBinary{
-            op: expression::ExprBinaryOperator::Comma,
-            lhs: Box::new(expression),
-            rhs: Box::new(assignment_expression),
-        })
+    | expression comma! assignment_expression {
+        binary_expr(expression::ExprBinaryOperator::Comma, expression, assignment_expression)
     }
     ;
 
-constant_expression( Expression )
-    : conditional_expression
-    ;
-
-
-
-initializer( Expression )
+initializer(box Expression)
     : assignment_expression
-    | lbrace! initializer_list rbrace! {
-        Expression::InitializerList( expression::ExprInitializerList{
-            initializers: initializer_list,
-        })
-    }
-    | lbrace! initializer_list comma! rbrace! {
-        Expression::InitializerList( expression::ExprInitializerList{
-            initializers: initializer_list,
-        })
+    | lbrace! initializers=$sep(initializer, comma!, +) comma!? rbrace! {
+        Expression::InitializerList(expression::ExprInitializerList { initializers })
     }
     ;
 
-initializer_list( Vec<Expression> )
-    : initializer {
-        vec![initializer]
-    }
-    | initializer_list comma! initializer {
-        initializer_list.push(initializer);
-        initializer_list
-    }
-    ;
-
-
-labeled_statement ( Statement )
-    : ident colon statement {
-        if let Token::Identifier(label) = ident {
-            Statement::Labeled( statement::StmtLabeled{
-                label,
-                statement: Box::new(statement),
-            })
-        } else {
-            unreachable!()
-        }
-    }
-    | case constant_expression colon statement {
-        Statement::Case( statement::StmtCase{
-            value: constant_expression,
+labeled_statement(box Statement)
+    : label=Ident colon! statement {
+        Statement::Labeled(statement::StmtLabeled {
+            label,
             statement: Box::new(statement),
         })
     }
-    | default colon statement {
-        Statement::Default( statement::StmtDefault{
+    | case! value=conditional_expression colon! statement {
+        Statement::Case(statement::StmtCase {
+            value,
+            statement: Box::new(statement),
+        })
+    }
+    | default! colon! statement {
+        Statement::Default(statement::StmtDefault {
             statement: Box::new(statement),
         })
     }
     ;
 
-statement_or_declaration( Statement )
+statement_or_declaration(box Statement)
     : statement
     | declaration
     ;
 
-compound_statement( Statement )
-    : lbrace! statement_or_declaration* rbrace! {
-        Statement::Compound( statement::StmtCompound{
-            statements: statement_or_declaration
+scope_empty
+    :
+    ;
+
+scope_enter
+    : lbrace! scope_empty { data.push_scope(); }
+    ;
+
+compound_statement(box Statement)
+    : scope_enter statement_or_declaration* rbrace! {
+        data.pop_scope();
+        Statement::Compound(statement::StmtCompound {
+            statements: statement_or_declaration,
         })
     }
     ;
 
-
-expression_statement( Statement )
-    : semicolon {
-        Statement::Null( statement::StmtNull{} )
+expression_statement(box Statement)
+    : semicolon! {
+        Statement::Null(statement::StmtNull {})
     }
-    | expression semicolon {
-        Statement::Expression( statement::StmtExpression{
-            expression: expression,
-        })
+    | expression semicolon! {
+        Statement::Expression(statement::StmtExpression { expression })
     }
     ;
 
-
-selection_statement( Statement )
-    : if_ lparen! expression rparen! statement %prec IFSTMT {
-        Statement::If( statement::StmtIf{
+selection_statement(box Statement)
+    : if_! lparen! expression rparen! statement %prec IFSTMT {
+        Statement::If(statement::StmtIf {
             cond: expression,
             then_statement: Box::new(statement),
             else_statement: None,
         })
     }
-    | if_ lparen expression rparen thenstmt=statement else_ elsestmt=statement {
-        Statement::If( statement::StmtIf{
+    | if_! lparen! expression rparen! thenstmt=statement else_! elsestmt=statement {
+        Statement::If(statement::StmtIf {
             cond: expression,
             then_statement: Box::new(thenstmt),
             else_statement: Some(Box::new(elsestmt)),
         })
     }
-    | switch lparen expression rparen statement {
-        Statement::Switch( statement::StmtSwitch{
+    | switch! lparen! expression rparen! statement {
+        Statement::Switch(statement::StmtSwitch {
             target: expression,
             statement: Box::new(statement),
         })
     }
     ;
 
-declaration_or_expression( Statement )
+declaration_or_expression(box Statement)
     : declaration
     | expression_statement
     ;
 
-
-iteration_statement( Statement )
-    : while_ lparen expression rparen statement {
-        Statement::While( statement::StmtWhile{
+iteration_statement(box Statement)
+    : while_! lparen! expression rparen! statement {
+        Statement::While(statement::StmtWhile {
             cond: expression,
             statement: Box::new(statement),
         })
     }
-    | do_ statement while_ lparen expression rparen semicolon {
-        Statement::DoWhile( statement::StmtDoWhile{
+    | do_! statement while_! lparen! expression rparen! semicolon! {
+        Statement::DoWhile(statement::StmtDoWhile {
             cond: expression,
             statement: Box::new(statement),
         })
     }
-    | for_ lparen init=declaration_or_expression cond=expression_statement rparen body=statement {
+    | for_! lparen! init=declaration_or_expression cond=expression_statement next=expression? rparen! body=statement {
         let Statement::Expression(cond) = cond else { unreachable!() };
-        Statement::For( statement::StmtFor{
+        Statement::For(statement::StmtFor {
             init: Box::new(init),
             cond: cond.expression,
-            next: None,
-            statement: Box::new(body),
-        })
-    }
-    | for_ lparen init=declaration_or_expression cond=expression_statement next=expression rparen body=statement {
-        let Statement::Expression(cond) = cond else { unreachable!() };
-        Statement::For( statement::StmtFor{
-            init: Box::new(init),
-            cond: cond.expression,
-            next: Some(next),
+            next,
             statement: Box::new(body),
         })
     }
     ;
 
-
-jump_statement( Statement )
-    : goto_ ident semicolon {
-        let Token::Identifier(ident) = ident else { unreachable!() };
-        Statement::Goto( statement::StmtGoto{
-            label: ident,
-        })
+jump_statement(box Statement)
+    : goto_! label=Ident semicolon! {
+        Statement::Goto(statement::StmtGoto { label })
     }
-    | continue_ semicolon {
-        Statement::Continue( statement::StmtContinue{} )
+    | continue_! semicolon! {
+        Statement::Continue(statement::StmtContinue {})
     }
-    | break_ semicolon {
-        Statement::Break( statement::StmtBreak{} )
+    | break_! semicolon! {
+        Statement::Break(statement::StmtBreak {})
     }
-    | return_ semicolon {
-        Statement::Return( statement::StmtReturn{
-            expr: None,
-        })
-    }
-    | return_ expression semicolon {
-        Statement::Return( statement::StmtReturn{
-            expr: Some(expression),
-        })
+    | return_! expr=expression? semicolon! {
+        Statement::Return(statement::StmtReturn { expr })
     }
     ;
 
-declaration( Statement )
-    : declaration_specifier+ semicolon {
-        Statement::Declaration( statement::StmtDeclaration{
-            specs: declaration_specifier,
-            inits: None,
-        })
-    }
-    | declaration_specifier+ inits=init_declarator_list semicolon {
-        Statement::Declaration( statement::StmtDeclaration{
-            specs: declaration_specifier,
-            inits: Some(inits),
-        })
+declaration(box Statement)
+    : specs=declaration_specifier+? inits=($sep(init_declarator, comma!, +))? semicolon! {
+        let is_typedef = specs.iter().any(|s| {
+            matches!(
+                s,
+                declarator::DeclarationSpecifier::StorageClassSpecifier(
+                    declarator::StorageClassSpecifier::Typedef
+                )
+            )
+        });
+        if let Some(inits) = &inits {
+            for init in inits {
+                if let Some(name) = declarator_name(&init.declarator) {
+                    if is_typedef {
+                        data.define_typename(name);
+                    } else {
+                        data.define_value(name);
+                    }
+                }
+            }
+        }
+        Statement::Declaration(statement::StmtDeclaration { specs, inits })
     }
     ;
 
-// what is declaration_list for? in function definition?
-function_definition( Statement )
-    // : declaration_specifier+ declarator declaration+ compound_statement
-    : declaration_specifier+ declarator compound_statement {
-        Statement::FunctionDefinition( statement::StmtFunctionDefinition{
-            specs: Some(declaration_specifier),
+function_definition(box Statement)
+    : specs=declaration_specifier+? declarator compound_statement {
+        if let Some(name) = declarator_name(&declarator) {
+            data.define_value(name);
+        }
+        Statement::FunctionDefinition(statement::StmtFunctionDefinition {
+            specs: Some(specs),
             decl: declarator,
             body: Box::new(compound_statement),
         })
     }
-    // | declarator declaration+ compound_statement
     | declarator compound_statement {
-        Statement::FunctionDefinition( statement::StmtFunctionDefinition {
+        if let Some(name) = declarator_name(&declarator) {
+            data.define_value(name);
+        }
+        Statement::FunctionDefinition(statement::StmtFunctionDefinition {
             specs: None,
             decl: declarator,
             body: Box::new(compound_statement),
@@ -803,7 +582,7 @@ function_definition( Statement )
     }
     ;
 
-statement( Statement )
+statement(box Statement)
     : labeled_statement
     | compound_statement
     | expression_statement
@@ -812,185 +591,130 @@ statement( Statement )
     | jump_statement
     ;
 
-external_declaration( Statement )
+external_declaration(box Statement)
     : function_definition
     | declaration
     ;
 
-translation_unit( statement::TranslationUnit )
+translation_unit(statement::TranslationUnit)
     : external_declaration* {
         statement::TranslationUnit {
-            statements: external_declaration
+            statements: external_declaration,
         }
     }
     ;
 
-type_qualifier( declarator::TypeQualifier )
-    : const_ { declarator::TypeQualifier::Const }
-    | volatile { declarator::TypeQualifier::Volatile }
+type_qualifier(declarator::TypeQualifier)
+    : const_! { declarator::TypeQualifier::Const }
+    | volatile! { declarator::TypeQualifier::Volatile }
     ;
 
-declarator( Declarator )
+declarator(box Declarator)
     : direct_declarator
     | star! type_qualifier* declarator {
-        while let Some(type_qual) = type_qualifier.pop() {
-            match type_qual {
-                declarator::TypeQualifier::Const => {
-                    declarator = Declarator::Const(declarator::DeclConst{
-                        declarator: Some(Box::new(declarator)),
-                    });
-                }
-                declarator::TypeQualifier::Volatile => {
-                    declarator = Declarator::Volatile(declarator::DeclVolatile{
-                        declarator: Some(Box::new(declarator)),
-                    });
-                }
-            }
-        }
-        declarator = Declarator::Pointer(declarator::DeclPointer{
-            declarator: Some(Box::new(declarator)),
-        });
-        declarator
+        wrap_pointer_qualifiers(type_qualifier, Some(declarator))
     }
     ;
 
-direct_declarator( Declarator )
+direct_declarator(box Declarator)
     : ident {
-        let Token::Identifier(name) = ident else { unreachable!() };
-        Declarator::Identifier(declarator::DeclIdentifier{ name })
+        let $ident = ident else { unreachable!() };
+        Declarator::Identifier(declarator::DeclIdentifier { name: ident })
     }
     | lparen! declarator rparen!
-    | direct_declarator lbracket! constant_expression rbracket! {
-        Declarator::ArrayFixed(declarator::DeclArrayFixed{
+    | direct_declarator lbracket! size=conditional_expression rbracket! {
+        Declarator::ArrayFixed(declarator::DeclArrayFixed {
             declarator: Some(Box::new(direct_declarator)),
-            size: constant_expression,
+            size,
         })
     }
     | direct_declarator lbracket! rbracket! {
-        Declarator::ArrayUnbounded(declarator::DeclArrayUnbounded{
+        Declarator::ArrayUnbounded(declarator::DeclArrayUnbounded {
             declarator: Some(Box::new(direct_declarator)),
         })
     }
     | direct_declarator lparen! parameter_type_list rparen! {
-        Declarator::Function(declarator::DeclFunction{
+        Declarator::Function(declarator::DeclFunction {
             declarator: Some(Box::new(direct_declarator)),
             params: parameter_type_list,
         })
     }
     | direct_declarator lparen! rparen! {
-        Declarator::Function(declarator::DeclFunction{
+        Declarator::Function(declarator::DeclFunction {
             declarator: Some(Box::new(direct_declarator)),
             params: declarator::ParameterList {
                 params: Vec::new(),
-                variadic: false
-            }
+                variadic: false,
+            },
         })
     }
     ;
 
-
-abstract_declarator(Declarator)
+abstract_declarator(box Declarator)
     : star! type_qualifier* abstract_declarator {
-        let mut declarator = abstract_declarator;
-        while let Some(type_qual) = type_qualifier.pop() {
-            match type_qual {
-                declarator::TypeQualifier::Const => {
-                    declarator = Declarator::Const(declarator::DeclConst{
-                        declarator: Some(Box::new(declarator)),
-                    });
-                }
-                declarator::TypeQualifier::Volatile => {
-                    declarator = Declarator::Volatile(declarator::DeclVolatile{
-                        declarator: Some(Box::new(declarator)),
-                    });
-                }
-            }
-        }
-        declarator = Declarator::Pointer(declarator::DeclPointer{
-            declarator: Some(Box::new(declarator)),
-        });
-        declarator
+        wrap_pointer_qualifiers(type_qualifier, Some(abstract_declarator))
     }
     | star! type_qualifier* {
-        let mut declarator = None;
-        while let Some(type_qual) = type_qualifier.pop() {
-            match type_qual {
-                declarator::TypeQualifier::Const => {
-                    declarator = Some(Declarator::Const(declarator::DeclConst{
-                        declarator: declarator.map( Box::new ),
-                    }));
-                }
-                declarator::TypeQualifier::Volatile => {
-                    declarator = Some(Declarator::Volatile(declarator::DeclVolatile{
-                        declarator: declarator.map( Box::new ),
-                    }));
-                }
-            }
-        }
-        Declarator::Pointer(declarator::DeclPointer{
-            declarator: declarator.map( Box::new ),
-        })
+        wrap_pointer_qualifiers(type_qualifier, None)
     }
     | direct_abstract_declarator
     ;
 
-direct_abstract_declarator( Declarator )
+direct_abstract_declarator(box Declarator)
     : lparen! abstract_declarator rparen!
     | lbracket! rbracket! {
-        Declarator::ArrayUnbounded(declarator::DeclArrayUnbounded{
-            declarator: None,
-        })
+        Declarator::ArrayUnbounded(declarator::DeclArrayUnbounded { declarator: None })
     }
-    | lbracket! constant_expression rbracket! {
-        Declarator::ArrayFixed(declarator::DeclArrayFixed{
+    | lbracket! size=conditional_expression rbracket! {
+        Declarator::ArrayFixed(declarator::DeclArrayFixed {
             declarator: None,
-            size: constant_expression,
+            size,
         })
     }
     | direct_abstract_declarator lbracket! rbracket! {
-        Declarator::ArrayUnbounded(declarator::DeclArrayUnbounded{
+        Declarator::ArrayUnbounded(declarator::DeclArrayUnbounded {
             declarator: Some(Box::new(direct_abstract_declarator)),
         })
     }
-    | direct_abstract_declarator lbracket! constant_expression rbracket! {
-        Declarator::ArrayFixed(declarator::DeclArrayFixed{
+    | direct_abstract_declarator lbracket! size=conditional_expression rbracket! {
+        Declarator::ArrayFixed(declarator::DeclArrayFixed {
             declarator: Some(Box::new(direct_abstract_declarator)),
-            size: constant_expression,
+            size,
         })
     }
     | lparen! rparen! {
-        Declarator::Function(declarator::DeclFunction{
+        Declarator::Function(declarator::DeclFunction {
             declarator: None,
             params: declarator::ParameterList {
                 params: Vec::new(),
-                variadic: false
-            }
+                variadic: false,
+            },
         })
     }
     | lparen! parameter_type_list rparen! {
-        Declarator::Function(declarator::DeclFunction{
+        Declarator::Function(declarator::DeclFunction {
             declarator: None,
             params: parameter_type_list,
         })
     }
     | direct_abstract_declarator lparen! rparen! {
-        Declarator::Function(declarator::DeclFunction{
+        Declarator::Function(declarator::DeclFunction {
             declarator: Some(Box::new(direct_abstract_declarator)),
             params: declarator::ParameterList {
                 params: Vec::new(),
                 variadic: false,
-            }
+            },
         })
     }
     | direct_abstract_declarator lparen! parameter_type_list rparen! {
-        Declarator::Function(declarator::DeclFunction{
+        Declarator::Function(declarator::DeclFunction {
             declarator: Some(Box::new(direct_abstract_declarator)),
             params: parameter_type_list,
         })
     }
     ;
 
-specifier_qualifier( declarator::SpecifierQualifier )
+specifier_qualifier(box declarator::SpecifierQualifier)
     : type_qualifier {
         declarator::SpecifierQualifier::TypeQualifier(type_qualifier)
     }
@@ -999,45 +723,30 @@ specifier_qualifier( declarator::SpecifierQualifier )
     }
     ;
 
-type_name( declarator::Typename )
-    : specifier_qualifier+ abstract_declarator? {
+type_name(box declarator::Typename)
+    : specs=specifier_qualifier+? abstract_declarator? {
         declarator::Typename {
-            specs: specifier_qualifier,
+            specs,
             declarator: abstract_declarator.map(Box::new),
         }
     }
     ;
 
-type_specifier( declarator::TypeSpecifier )
-    : void_ {
-        declarator::TypeSpecifier::Void
-    }
-    | char_ {
-        declarator::TypeSpecifier::Char
-    }
-    | short_ {
-        declarator::TypeSpecifier::Short
-    }
-    | int_ {
-        declarator::TypeSpecifier::Int
-    }
-    | long_ {
-        declarator::TypeSpecifier::Long
-    }
-    | float_ {
-        declarator::TypeSpecifier::Float
-    }
-    | double_ {
-        declarator::TypeSpecifier::Double
-    }
-    | signed {
-        declarator::TypeSpecifier::Signed
-    }
-    | unsigned {
-        declarator::TypeSpecifier::Unsigned
-    }
+type_specifier(box declarator::TypeSpecifier)
+    : void_! { declarator::TypeSpecifier::Void }
+    | char_! { declarator::TypeSpecifier::Char }
+    | short_! { declarator::TypeSpecifier::Short }
+    | int_! { declarator::TypeSpecifier::Int }
+    | long_! { declarator::TypeSpecifier::Long }
+    | float_! { declarator::TypeSpecifier::Float }
+    | double_! { declarator::TypeSpecifier::Double }
+    | signed! { declarator::TypeSpecifier::Signed }
+    | unsigned! { declarator::TypeSpecifier::Unsigned }
     | ident {
-        let Token::Identifier(ident) = ident else { unreachable!() };
+        let $ident = ident else { unreachable!() };
+        if !data.is_typename(&ident) {
+            return Err(ParseSemanticError::NotATypeName(ident));
+        }
         declarator::TypeSpecifier::Typename(ident)
     }
     | struct_or_union_specifier {
@@ -1048,24 +757,15 @@ type_specifier( declarator::TypeSpecifier )
     }
     ;
 
-storage_class_specifier( declarator::StorageClassSpecifier )
-    : typedef {
-        declarator::StorageClassSpecifier::Typedef
-    }
-    | extern_ {
-        declarator::StorageClassSpecifier::Extern
-    }
-    | static_ {
-        declarator::StorageClassSpecifier::Static
-    }
-    | auto {
-        declarator::StorageClassSpecifier::Auto
-    }
-    | register {
-        declarator::StorageClassSpecifier::Register
-    }
+storage_class_specifier(declarator::StorageClassSpecifier)
+    : typedef! { declarator::StorageClassSpecifier::Typedef }
+    | extern_! { declarator::StorageClassSpecifier::Extern }
+    | static_! { declarator::StorageClassSpecifier::Static }
+    | auto! { declarator::StorageClassSpecifier::Auto }
+    | register! { declarator::StorageClassSpecifier::Register }
     ;
-declaration_specifier( declarator::DeclarationSpecifier )
+
+declaration_specifier(box declarator::DeclarationSpecifier)
     : storage_class_specifier {
         declarator::DeclarationSpecifier::StorageClassSpecifier(storage_class_specifier)
     }
@@ -1077,120 +777,88 @@ declaration_specifier( declarator::DeclarationSpecifier )
     }
     ;
 
-parameter_declaration( declarator::ParameterDeclaration )
-    : declaration_specifier+ declarator {
-        declarator::ParameterDeclaration{
-            specs: declaration_specifier,
+parameter_declaration(declarator::ParameterDeclaration)
+    : specs=declaration_specifier+? declarator {
+        declarator::ParameterDeclaration {
+            specs,
             declarator: Some(Box::new(declarator)),
         }
     }
-    | declaration_specifier+ abstract_declarator {
-        declarator::ParameterDeclaration{
-            specs: declaration_specifier,
+    | specs=declaration_specifier+? abstract_declarator {
+        declarator::ParameterDeclaration {
+            specs,
             declarator: Some(Box::new(abstract_declarator)),
         }
     }
-    | declaration_specifier+ {
-        declarator::ParameterDeclaration{
-            specs: declaration_specifier,
+    | specs=declaration_specifier+? {
+        declarator::ParameterDeclaration {
+            specs,
             declarator: None,
         }
     }
     ;
 
-parameter_list( Vec<declarator::ParameterDeclaration> )
-    : parameter_declaration {
-        vec![parameter_declaration]
-    }
-    | parameter_list comma! parameter_declaration {
-        parameter_list.push(parameter_declaration);
-        parameter_list
-    }
-    ;
-
-parameter_type_list( declarator::ParameterList )
-    : parameter_list {
+parameter_type_list(declarator::ParameterList)
+    : params=$sep(parameter_declaration, comma!, +) {
         declarator::ParameterList {
-            params: parameter_list,
+            params,
             variadic: false,
         }
     }
-    | parameter_list comma! ellipsis {
-        declarator::ParameterList{
-            params: parameter_list,
+    | params=$sep(parameter_declaration, comma!, +) comma! ellipsis! {
+        declarator::ParameterList {
+            params,
             variadic: true,
         }
     }
     ;
 
-// returns is_struct
-struct_or_union( bool )
-    : struct_ {
-        true
-    }
-    | union_ {
-        false
-    }
+struct_or_union(bool)
+    : struct_! { true }
+    | union_! { false }
     ;
 
-struct_declarator( Declarator )
+struct_declarator(box Declarator)
     : declarator
-    | declarator? colon! constant_expression {
+    | declarator? colon! width=conditional_expression {
         Declarator::BitField(declarator::DeclBitField {
             declarator: declarator.map(Box::new),
-            width: constant_expression,
+            width,
         })
     }
     ;
 
-struct_declarator_list( Vec<Declarator> )
-    : struct_declarator {
-        vec![struct_declarator]
-    }
-    | struct_declarator_list comma! struct_declarator {
-        struct_declarator_list.push(struct_declarator);
-        struct_declarator_list
+struct_declaration(box declarator::StructDeclaration)
+    : specs=specifier_qualifier+? declarators=$sep(struct_declarator, comma!, +) semicolon! {
+        declarator::StructDeclaration { specs, declarators }
     }
     ;
 
-struct_declaration( declarator::StructDeclaration )
-    : specifier_qualifier+ struct_declarator_list semicolon! {
-        declarator::StructDeclaration {
-            specs: specifier_qualifier,
-            declarators: struct_declarator_list,
-        }
-    }
-    ;
-
-struct_or_union_specifier( declarator::StructOrUnionSpecifier )
-    : struct_or_union ident? lbrace! struct_declaration* rbrace! {
-        let name = ident.map(|name| { let Token::Identifier(name) = name else { unreachable!() }; name });
+struct_or_union_specifier(box declarator::StructOrUnionSpecifier)
+    : is_struct=struct_or_union name=Ident? lbrace! decls=struct_declaration* rbrace! {
         declarator::StructOrUnionSpecifier {
-            is_struct: struct_or_union,
+            is_struct,
             name,
-            decls: Some(struct_declaration),
+            decls: Some(decls),
         }
     }
-    | struct_or_union ident {
-        let Token::Identifier(name) = ident else { unreachable!() };
+    | is_struct=struct_or_union name=Ident {
         declarator::StructOrUnionSpecifier {
-            is_struct: struct_or_union,
+            is_struct,
             name: Some(name),
             decls: None,
         }
     }
     ;
 
-enum_specifier( declarator::EnumSpecifier )
-    : enum_! ident? lbrace! enumerator_list rbrace! {
-        let name = ident.map(|name| { let Token::Identifier(name) = name else { unreachable!() }; name });
+enum_specifier(box declarator::EnumSpecifier)
+    : enum_! name=Ident? lbrace! enumerators=$sep(enumerator, comma!, +) comma!? rbrace! {
         declarator::EnumSpecifier {
             name,
-            enumerators: Some(enumerator_list),
+            enumerators: Some(enumerators),
         }
     }
-    | enum_! ident {
-        let Token::Identifier(name) = ident else { unreachable!() };
+    | enum_! name=Ident {
         declarator::EnumSpecifier {
             name: Some(name),
             enumerators: None,
@@ -1198,57 +866,17 @@ enum_specifier( declarator::EnumSpecifier )
     }
     ;
 
-enumerator_list( Vec<declarator::Enumerator> )
-    : enumerator {
-        vec![enumerator]
-    }
-    | enumerator_list comma! enumerator {
-        enumerator_list.push(enumerator);
-        enumerator_list
+enumerator(box declarator::Enumerator)
+    : name=Ident value=(assign! conditional_expression)? {
+        declarator::Enumerator { name, value }
     }
     ;
 
-enumerator( declarator::Enumerator )
-    : ident {
-        let Token::Identifier(name) = ident else { unreachable!() };
-        declarator::Enumerator {
-            name,
-            value: None,
-        }
-    }
-    | ident assign constant_expression {
-        let Token::Identifier(name) = ident else { unreachable!() };
-        declarator::Enumerator {
-            name,
-            value: Some(constant_expression),
-        }
-    }
-    ;
-
-
-init_declarator( declarator::DeclInit )
-    : declarator {
-        declarator::DeclInit{
+init_declarator(box declarator::DeclInit)
+    : declarator initializer=(assign! initializer)? {
+        declarator::DeclInit {
             declarator: Box::new(declarator),
-            initializer: None,
-        }
-    }
-    | declarator assign initializer {
-        declarator::DeclInit{
-            declarator: Box::new(declarator),
-            initializer: Some(initializer)
+            initializer,
         }
     }
     ;
-
-init_declarator_list( Vec<declarator::DeclInit> )
-    : init_declarator {
-        vec![init_declarator]
-    }
-    | init_declarator_list comma! init_declarator {
-        init_declarator_list.push(init_declarator);
-        init_declarator_list
-    }
-    ;
-
-// }

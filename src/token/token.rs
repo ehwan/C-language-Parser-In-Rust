@@ -108,8 +108,3 @@ impl PartialEq for Token {
     }
 }
 impl Eq for Token {}
-impl std::hash::Hash for Token {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
-    }
-}

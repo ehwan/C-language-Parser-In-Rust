@@ -17,7 +17,8 @@ impl PreprocessorParser {
     }
 
     pub fn parse_lines(&self, tokens: &[Token]) -> Vec<Box<dyn PreprocessedTokenLine>> {
-        let mut parser_context = preprocessor_parser::PreprocessingFileContext::new(());
+        let mut parser_context =
+            preprocessor_parser::PreprocessingFileContext::with_default_userdata();
         for token in tokens.iter().cloned() {
             parser_context
                 .feed(token)
@@ -31,7 +32,8 @@ impl PreprocessorParser {
     }
 
     pub fn parse_expression(&self, tokens: &[Token]) -> Box<dyn PreprocessorExpression> {
-        let mut parser_context = preprocessor_parser::PreprocessingExpressionContext::new(());
+        let mut parser_context =
+            preprocessor_parser::PreprocessingExpressionContext::with_default_userdata();
         for token in tokens
             .iter()
             .filter(|token| token != &&Token::Whitespace)
@@ -160,7 +162,8 @@ impl PreprocessorParser {
     }
 
     fn parse_macro_invocation_tail(&self, tokens: &[Token]) -> (Vec<Vec<Token>>, Vec<Token>) {
-        let mut parser_context = preprocessor_parser::MacroInvocationTailContext::new(());
+        let mut parser_context =
+            preprocessor_parser::MacroInvocationTailContext::with_default_userdata();
         for token in tokens.iter().cloned() {
             parser_context
                 .feed(token)

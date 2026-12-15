@@ -74,61 +74,36 @@ fn main() {
     // let mut builder = context.create_builder();
 
     // parse the tokens into AST
-    println!("ASTs: ");
-    let mut context = ast::translation_unitContext::new(());
+    println!("AST: ");
+    let mut context = ast::translation_unitContext::with_default_userdata();
     for token in tokens.into_iter() {
-        if !context.can_feed(&token) {
-            println!("Error: Unexpected token: {:?}", token);
-            // println!("Backtrace: {:?}", context.backtraces(&parser));
-            // println!("State: {}", context.state());
-            break;
-        }
-        match context.feed(token) {
-            Ok(_) => {}
-            Err(err) => {
-                println!("Error: {:?}", err);
-                break;
-            }
+        if let Err(err) = context.feed(token) {
+            println!("Error: {:?}", err);
+            return;
         }
     }
-    let asts = match context.accept_all() {
-        Ok(tu) => tu.map(|(ast, _)| ast).collect::<Vec<_>>(),
+    let (ast, _) = match context.accept() {
+        Ok(tu) => tu,
         Err(err) => {
             println!("Error: {:?}", err);
             return;
         }
     };
-    println!("Number of ASTs: {}", asts.len());
-    println!("{:#?}", asts);
+    println!("{:#?}", ast);
 
     println!("{:=^80}", "");
     println!("{:=^80}", "Phase5: Semantic Analysis");
     println!("{:=^80}", "");
 
-    let mut success_asts = Vec::new();
-    let mut errors = Vec::new();
-
-    for ast in asts {
-        let mut context = semantic::Context::new();
-        let ast = match context.process(ast) {
-            Ok(ast) => ast,
-            Err(err) => {
-                errors.push(err);
-                // println!("Error: {:?}", err);
-                continue;
-            }
-        };
-        println!("{:#?}", ast);
-        success_asts.push(ast);
-    }
-    if success_asts.len() != 1 {
-        println!("No unique ASTs to generate code.: {}", success_asts.len());
-        for e in errors {
-            println!("Error: {:?}", e);
+    let mut semantic_context = semantic::Context::new();
+    let ast = match semantic_context.process(ast) {
+        Ok(ast) => ast,
+        Err(err) => {
+            println!("Error: {:?}", err);
+            return;
         }
-        return;
-    }
-    let ast = success_asts.into_iter().next().unwrap();
+    };
+    println!("{:#?}", ast);
 
     // generate instructions
     println!("{:=^80}", "");
