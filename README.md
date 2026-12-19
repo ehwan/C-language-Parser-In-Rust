@@ -5,7 +5,7 @@ C language lexer & parser & virtual executer from scratch in Rust.
 ## Features
  - Tokenizer (Lexer)
  - Preprocessor
- - Parser ( AST Builder, LR(1) parser using [RustyLR](https://github.com/ehwan/RustyLR) )
+ - AST construction with [RustyLR 5](https://github.com/ehwan/RustyLR) and depth-first backtracking
  - Virtual Machine ( LLVM via [inkwell](https://github.com/TheDan64/inkwell) )
 
 ## How it works
@@ -40,6 +40,19 @@ cargo run
 
 
 Sample C codes (only with implemented features) are in `samples/` directory. Try them with `cat samples/sample.c | cargo run`
+
+## Regenerating the parsers
+
+Cargo builds the checked-in Rust modules. After editing the [C grammar](src/ast/parser.rustylr) or the [preprocessor grammar](src/preprocess/parser.rustylr), regenerate the corresponding module with `rustylr` 2.0.x for the `rusty_lr` 5.0.x runtime.
+
+```sh
+cargo install rustylr --version '~2.0.0'
+rustylr src/ast/parser.rustylr src/ast/parser_lr_expanded.rs
+rustylr src/preprocess/parser.rustylr src/preprocess/parser_lr_expanded.rs
+cargo test --locked
+```
+
+The C grammar tracks typedefs in each parse branch so that a local variable can shadow a type name. The preprocessor has separate entry points for files, conditional expressions and macro arguments.
 
 ## Example
 ```c

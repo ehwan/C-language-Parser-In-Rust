@@ -1,5 +1,7 @@
 #![allow(non_camel_case_types, dead_code)]
 
+use std::rc::Rc;
+
 use super::expression::*;
 use super::preprocessor::*;
 use crate::token::Token;
@@ -15,7 +17,7 @@ fn build_function_like_macro(
     name: String,
     parameters: Vec<String>,
     mut replacement: Vec<Token>,
-) -> Box<dyn PreprocessedTokenLine> {
+) -> Line {
     for (parameter_index, parameter_name) in parameters.iter().enumerate() {
         for token in replacement.iter_mut() {
             if let Token::Identifier(identifier) = token {
@@ -26,50 +28,36 @@ fn build_function_like_macro(
         }
     }
 
-    Box::new(DefineFunction {
+    Rc::new(DefineFunction {
         name,
         param_count: parameters.len(),
         replacement,
     })
 }
 
-fn reject_floating_constant() -> Box<dyn PreprocessorExpression> {
+fn reject_floating_constant() -> Expr {
     panic!("Float constant is not supported in preprocessing stage");
 }
 
 fn unary_expr(
     op: UnaryOperator,
-    src: Box<dyn PreprocessorExpression>,
-) -> Box<dyn PreprocessorExpression> {
-    Box::new(UnaryExpression { op, src })
+    src: Expr,
+) -> Expr {
+    Rc::new(UnaryExpression { op, src })
 }
 
 fn binary_expr(
     op: BinaryOperator,
-    lhs: Box<dyn PreprocessorExpression>,
-    rhs: Box<dyn PreprocessorExpression>,
-) -> Box<dyn PreprocessorExpression> {
-    Box::new(BinaryExpression { op, lhs, rhs })
-}
-
-fn materialize_parenthesized_argument_list(mut arguments: Vec<Vec<Token>>) -> Vec<Token> {
-    let mut tokens = Vec::new();
-    tokens.push(Token::LeftParen);
-    for (argument_index, argument) in arguments.iter_mut().enumerate() {
-        if argument_index > 0 {
-            tokens.push(Token::Comma);
-        }
-        tokens.append(argument);
-    }
-    tokens.push(Token::RightParen);
-    tokens
+    lhs: Expr,
+    rhs: Expr,
+) -> Expr {
+    Rc::new(BinaryExpression { op, lhs, rhs })
 }
 
 %%
 
 %tokentype Token;
 
-%token other Token::Others(_);
 %token ident Token::Identifier(ident);
 %token constant_character Token::ConstantCharacter(constant_character);
 %token constant_integer Token::ConstantInteger(constant_integer);
@@ -78,7 +66,6 @@ fn materialize_parenthesized_argument_list(mut arguments: Vec<Vec<Token>>) -> Ve
 %token constant_unsigned_long Token::ConstantUnsignedLong(constant_unsigned_long);
 %token constant_float Token::ConstantFloat(_);
 %token constant_double Token::ConstantDouble(_);
-%token string_literal Token::StringLiteral(_);
 %token pp_define Token::PreprocessorDefine;
 %token pp_ifdef Token::PreprocessorIfDef;
 %token pp_ifndef Token::PreprocessorIfNDef;
@@ -86,75 +73,20 @@ fn materialize_parenthesized_argument_list(mut arguments: Vec<Vec<Token>>) -> Ve
 %token pp_elif Token::PreprocessorElIf;
 %token pp_undef Token::PreprocessorUndef;
 %token pp_else Token::PreprocessorElse;
-%token pp_placeholder Token::PreprocessorPlaceholder(_);
 %token pp_if Token::PreprocessorIf;
-%token pp_include Token::PreprocessorInclude;
 %token newline Token::NewLine;
-%token auto Token::Auto;
-%token break_ Token::Break;
-%token case Token::Case;
-%token char_ Token::Char;
-%token const_ Token::Const;
-%token continue_ Token::Continue;
-%token default Token::Default;
-%token do_ Token::Do;
-%token double_ Token::Double;
-%token else_ Token::Else;
-%token enum_ Token::Enum;
-%token extern_ Token::Extern;
-%token float_ Token::Float;
-%token for_ Token::For;
-%token goto_ Token::Goto;
-%token if_ Token::If;
-%token int_ Token::Int;
-%token long_ Token::Long;
-%token register Token::Register;
-%token return_ Token::Return;
-%token short_ Token::Short;
-%token signed Token::Signed;
-%token sizeof Token::Sizeof;
-%token static_ Token::Static;
-%token struct_ Token::Struct;
-%token switch Token::Switch;
-%token typedef Token::Typedef;
-%token union_ Token::Union;
-%token unsigned Token::Unsigned;
-%token void_ Token::Void;
-%token volatile Token::Volatile;
-%token while_ Token::While;
-%token ellipsis Token::Ellipsis;
-%token right_assign Token::RightAssign;
-%token left_assign Token::LeftAssign;
-%token add_assign Token::AddAssign;
-%token sub_assign Token::SubAssign;
-%token mul_assign Token::MulAssign;
-%token div_assign Token::DivAssign;
-%token mod_assign Token::ModAssign;
-%token and_assign Token::AndAssign;
-%token xor_assign Token::XorAssign;
-%token or_assign Token::OrAssign;
 %token right_op Token::RightOp;
 %token left_op Token::LeftOp;
-%token inc_op Token::IncOp;
-%token dec_op Token::DecOp;
-%token ptr_op Token::PtrOp;
 %token and_op Token::AndOp;
 %token or_op Token::OrOp;
 %token le Token::LeOp;
 %token ge Token::GeOp;
 %token eq Token::EqOp;
 %token ne Token::NeOp;
-%token semicolon Token::SemiColon;
-%token lbrace Token::LeftBrace;
-%token rbrace Token::RightBrace;
 %token comma Token::Comma;
 %token colon Token::Colon;
-%token assign Token::Equal;
 %token lparen Token::LeftParen;
 %token rparen Token::RightParen;
-%token lbracket Token::LeftBracket;
-%token rbracket Token::RightBracket;
-%token dot Token::Dot;
 %token ampersand Token::Ampersand;
 %token exclamation Token::Exclamation;
 %token tilde Token::Tilde;
@@ -184,107 +116,51 @@ fn materialize_parenthesized_argument_list(mut arguments: Vec<Vec<Token>>) -> Ve
 %allow shift_reduce_conflict_resolved;
 %allow terminals_merged;
 %allow unit_production_eliminated(Identifier);
-%allow unit_production_eliminated(MacroArgument);
-%allow unit_production_eliminated(NonEmptyMacroArgument);
+%deny conflicts;
 
 %start PreprocessingFile;
 %start PreprocessingExpression;
 %start MacroInvocationTail;
 
-PreprocessingFile(Vec<Box<dyn PreprocessedTokenLine>>)
+PreprocessingFile(Vec<Line>)
     : lines=LogicalLine* {
-        lines
-            .into_iter()
-            .filter(|line| line.is_empty() == false)
-            .collect()
+        lines.into_iter().filter(|line| !line.is_empty()).collect()
     }
     ;
 
-LogicalLine(Box<dyn PreprocessedTokenLine>)
-    : whitespace!* DirectiveLine
-    | whitespace!* RawLine
+LogicalLine(Line)
+    : whitespace!* (DirectiveLine | RawLine)
     ;
 
-DirectiveLine(Box<dyn PreprocessedTokenLine>)
-    : DefineLine
-    | UndefLine
-    | IfDefLine
-    | IfNDefLine
-    | IfLine
-    | ElIfLine
-    | ElseLine
-    | EndIfLine
-    ;
-
-MacroParam(String)
-    : name=Identifier whitespace!* { name }
-    ;
-
-MacroParamList(Vec<String>)
-    : whitespace!* { Vec::new() }
-    | whitespace!* params=$sep(MacroParam, (comma! whitespace!*), +) { params }
-    ;
-
-DefineLine(Box<dyn PreprocessedTokenLine>)
-    : pp_define! whitespace!+ name=Identifier lparen! params=MacroParamList rparen! replacement=ReplacementList {
-        build_function_like_macro(name, params, replacement)
+DirectiveLine(Line)
+    : pp_define! whitespace!+ name=Identifier params=(lparen! MacroParams rparen!)? replacement=ReplacementList {
+        match params {
+            Some(params) => build_function_like_macro(name, params, replacement),
+            None => Rc::new(Define { name, replacement }),
+        }
     }
-    | pp_define! whitespace!+ name=Identifier replacement=ReplacementList {
-        Box::new(Define { name, replacement })
-    }
+    | pp_undef! whitespace!+ name=Identifier whitespace!* newline! { Rc::new(Undef { name }) }
+    | pp_ifdef! whitespace!+ name=Identifier whitespace!* newline! { Rc::new(IfDef { name }) }
+    | pp_ifndef! whitespace!+ name=Identifier whitespace!* newline! { Rc::new(IfNDef { name }) }
+    | pp_if! whitespace! expression_tokens=[^newline]* newline! { Rc::new(If { expression_tokens }) }
+    | pp_elif! whitespace! expression_tokens=[^newline]* newline! { Rc::new(ElIf { expression_tokens }) }
+    | pp_else! whitespace!* newline! { Rc::new(Else {}) }
+    | pp_endif! whitespace!* newline! { Rc::new(EndIf {}) }
     ;
 
-UndefLine(Box<dyn PreprocessedTokenLine>)
-    : pp_undef! whitespace!+ name=Identifier whitespace!* newline! {
-        Box::new(Undef { name })
-    }
+MacroParams(_)
+    : whitespace!* $sep((Identifier whitespace!*), (comma! whitespace!*))
     ;
 
-IfDefLine(Box<dyn PreprocessedTokenLine>)
-    : pp_ifdef! whitespace!+ name=Identifier whitespace!* newline! {
-        Box::new(IfDef { name })
-    }
-    ;
-
-IfNDefLine(Box<dyn PreprocessedTokenLine>)
-    : pp_ifndef! whitespace!+ name=Identifier whitespace!* newline! {
-        Box::new(IfNDef { name })
-    }
-    ;
-
-IfLine(Box<dyn PreprocessedTokenLine>)
-    : pp_if! whitespace! expression_tokens=[^newline]* newline! {
-        Box::new(If { expression_tokens })
-    }
-    ;
-
-ElIfLine(Box<dyn PreprocessedTokenLine>)
-    : pp_elif! whitespace! expression_tokens=[^newline]* newline! {
-        Box::new(ElIf { expression_tokens })
-    }
-    ;
-
-ElseLine(Box<dyn PreprocessedTokenLine>)
-    : pp_else! whitespace!* newline! {
-        Box::new(Else {})
-    }
-    ;
-
-EndIfLine(Box<dyn PreprocessedTokenLine>)
-    : pp_endif! whitespace!* newline! {
-        Box::new(EndIf {})
-    }
-    ;
-
-RawLine(Box<dyn PreprocessedTokenLine>)
+RawLine(Line)
     : newline! {
-        Box::new(RawTokens { tokens: Vec::new() })
+        Rc::new(RawTokens { tokens: Vec::new() })
     }
     | first=[^newline whitespace pp_define pp_undef pp_ifdef pp_ifndef pp_if pp_elif pp_else pp_endif] rest=[^newline]* newline! {
         let mut tokens = Vec::with_capacity(rest.len() + 1);
         tokens.push(first);
         tokens.extend(rest);
-        Box::new(RawTokens {
+        Rc::new(RawTokens {
             tokens: discard_layout_tokens(tokens),
         })
     }
@@ -306,43 +182,38 @@ Identifier(String)
     }
     ;
 
-PreprocessingExpression(Box<dyn PreprocessorExpression>)
-    : conditional_expression
-    ;
-
-primary_expression(Box<dyn PreprocessorExpression>)
+primary_expression(Expr)
     : constant_character {
         let $constant_character = constant_character else { unreachable!() };
-        Box::new(Constant { value: constant_character as i64 })
+        Rc::new(Constant { value: constant_character as i64 })
     }
     | constant_integer {
         let $constant_integer = constant_integer else { unreachable!() };
-        Box::new(Constant { value: constant_integer as i64 })
+        Rc::new(Constant { value: constant_integer as i64 })
     }
     | constant_long {
         let $constant_long = constant_long else { unreachable!() };
-        Box::new(Constant { value: constant_long })
+        Rc::new(Constant { value: constant_long })
     }
     | constant_unsigned_integer {
         let $constant_unsigned_integer = constant_unsigned_integer else { unreachable!() };
-        Box::new(Constant { value: constant_unsigned_integer as i64 })
+        Rc::new(Constant { value: constant_unsigned_integer as i64 })
     }
     | constant_unsigned_long {
         let $constant_unsigned_long = constant_unsigned_long else { unreachable!() };
-        Box::new(Constant { value: constant_unsigned_long as i64 })
+        Rc::new(Constant { value: constant_unsigned_long as i64 })
     }
-    | constant_float! { reject_floating_constant() }
-    | constant_double! { reject_floating_constant() }
+    | [constant_float constant_double]! { reject_floating_constant() }
     | operator_name=Identifier lparen! macro_name=Identifier rparen! {
         if operator_name != "defined" {
             panic!("Only defined(NAME) is supported as an identifier expression in preprocessing");
         }
-        Box::new(Defined { name: macro_name })
+        Rc::new(Defined { name: macro_name })
     }
     | lparen! PreprocessingExpression rparen!
     ;
 
-unary_expression(Box<dyn PreprocessorExpression>)
+unary_expression(Expr)
     : primary_expression
     | plus! src=unary_expression { unary_expr(UnaryOperator::Plus, src) }
     | minus! src=unary_expression { unary_expr(UnaryOperator::Minus, src) }
@@ -350,32 +221,32 @@ unary_expression(Box<dyn PreprocessorExpression>)
     | exclamation! src=unary_expression { unary_expr(UnaryOperator::LogicalNot, src) }
     ;
 
-binary_expression(Box<dyn PreprocessorExpression>)
+binary_expression(Expr)
     : unary_expression
-    | lhs=binary_expression star! rhs=binary_expression { binary_expr(BinaryOperator::Mul, lhs, rhs) }
-    | lhs=binary_expression slash! rhs=binary_expression { binary_expr(BinaryOperator::Div, lhs, rhs) }
-    | lhs=binary_expression percent! rhs=binary_expression { binary_expr(BinaryOperator::Mod, lhs, rhs) }
-    | lhs=binary_expression plus! rhs=binary_expression { binary_expr(BinaryOperator::Add, lhs, rhs) }
-    | lhs=binary_expression minus! rhs=binary_expression { binary_expr(BinaryOperator::Sub, lhs, rhs) }
-    | lhs=binary_expression left_op! rhs=binary_expression { binary_expr(BinaryOperator::ShiftLeft, lhs, rhs) }
-    | lhs=binary_expression right_op! rhs=binary_expression { binary_expr(BinaryOperator::ShiftRight, lhs, rhs) }
-    | lhs=binary_expression less! rhs=binary_expression { binary_expr(BinaryOperator::LessThan, lhs, rhs) }
-    | lhs=binary_expression greater! rhs=binary_expression { binary_expr(BinaryOperator::GreaterThan, lhs, rhs) }
-    | lhs=binary_expression le! rhs=binary_expression { binary_expr(BinaryOperator::LessThanOrEqual, lhs, rhs) }
-    | lhs=binary_expression ge! rhs=binary_expression { binary_expr(BinaryOperator::GreaterThanOrEqual, lhs, rhs) }
-    | lhs=binary_expression eq! rhs=binary_expression { binary_expr(BinaryOperator::Equal, lhs, rhs) }
-    | lhs=binary_expression ne! rhs=binary_expression { binary_expr(BinaryOperator::NotEqual, lhs, rhs) }
-    | lhs=binary_expression ampersand! rhs=binary_expression { binary_expr(BinaryOperator::BitwiseAnd, lhs, rhs) }
-    | lhs=binary_expression caret! rhs=binary_expression { binary_expr(BinaryOperator::BitwiseXor, lhs, rhs) }
-    | lhs=binary_expression pipe! rhs=binary_expression { binary_expr(BinaryOperator::BitwiseOr, lhs, rhs) }
-    | lhs=binary_expression and_op! rhs=binary_expression { binary_expr(BinaryOperator::LogicalAnd, lhs, rhs) }
-    | lhs=binary_expression or_op! rhs=binary_expression { binary_expr(BinaryOperator::LogicalOr, lhs, rhs) }
+    | binary_expression star! binary_expression { binary_expr(BinaryOperator::Mul, $1, $3) }
+    | binary_expression slash! binary_expression { binary_expr(BinaryOperator::Div, $1, $3) }
+    | binary_expression percent! binary_expression { binary_expr(BinaryOperator::Mod, $1, $3) }
+    | binary_expression plus! binary_expression { binary_expr(BinaryOperator::Add, $1, $3) }
+    | binary_expression minus! binary_expression { binary_expr(BinaryOperator::Sub, $1, $3) }
+    | binary_expression left_op! binary_expression { binary_expr(BinaryOperator::ShiftLeft, $1, $3) }
+    | binary_expression right_op! binary_expression { binary_expr(BinaryOperator::ShiftRight, $1, $3) }
+    | binary_expression less! binary_expression { binary_expr(BinaryOperator::LessThan, $1, $3) }
+    | binary_expression greater! binary_expression { binary_expr(BinaryOperator::GreaterThan, $1, $3) }
+    | binary_expression le! binary_expression { binary_expr(BinaryOperator::LessThanOrEqual, $1, $3) }
+    | binary_expression ge! binary_expression { binary_expr(BinaryOperator::GreaterThanOrEqual, $1, $3) }
+    | binary_expression eq! binary_expression { binary_expr(BinaryOperator::Equal, $1, $3) }
+    | binary_expression ne! binary_expression { binary_expr(BinaryOperator::NotEqual, $1, $3) }
+    | binary_expression ampersand! binary_expression { binary_expr(BinaryOperator::BitwiseAnd, $1, $3) }
+    | binary_expression caret! binary_expression { binary_expr(BinaryOperator::BitwiseXor, $1, $3) }
+    | binary_expression pipe! binary_expression { binary_expr(BinaryOperator::BitwiseOr, $1, $3) }
+    | binary_expression and_op! binary_expression { binary_expr(BinaryOperator::LogicalAnd, $1, $3) }
+    | binary_expression or_op! binary_expression { binary_expr(BinaryOperator::LogicalOr, $1, $3) }
     ;
 
-conditional_expression(Box<dyn PreprocessorExpression>)
+PreprocessingExpression(Expr)
     : binary_expression
-    | cond=binary_expression question! then_expr=PreprocessingExpression colon! else_expr=conditional_expression {
-        Box::new(ConditionalExpression {
+    | cond=binary_expression question! then_expr=PreprocessingExpression colon! else_expr=PreprocessingExpression {
+        Rc::new(ConditionalExpression {
             cond,
             then_expr,
             else_expr,
@@ -383,48 +254,34 @@ conditional_expression(Box<dyn PreprocessorExpression>)
     }
     ;
 
+// A single empty argument denotes () here. The caller knows whether the macro
+// has one parameter. Commas still delimit empty arguments in (,) and (x,).
 MacroInvocationTail((Vec<Vec<Token>>, Vec<Token>))
-    : lparen! rparen! tail=.* {
-        (Vec::new(), tail)
-    }
-    | lparen! arguments=NonEmptyMacroArgumentList rparen! tail=.* {
-        (arguments, tail)
-    }
-    ;
-
-NonEmptyMacroArgumentList(Vec<Vec<Token>>)
-    : argument=NonEmptyMacroArgument rest=(comma! MacroArgument)* {
-        let mut arguments = vec![argument];
-        arguments.extend(rest);
-        arguments
-    }
-    | comma! rest=$sep(MacroArgument, comma!, +) {
-        let mut arguments = vec![Vec::new()];
-        arguments.extend(rest);
-        arguments
+    : lparen! args=$sep(MacroArgument, comma, +) rparen! tail=.* {
+        if args.len() == 1 && args[0].is_empty() {
+            args.clear();
+        }
+        (args, tail)
     }
     ;
 
+// Only top-level commas split arguments. Keep nested parentheses and commas
+// verbatim, accumulating ordinary tokens directly in the argument buffer.
 MacroArgument(Vec<Token>)
-    : lexemes=MacroArgumentLexeme* {
-        lexemes.into_iter().flatten().collect()
+    : { Vec::new() }
+    | MacroArgument token=[^comma lparen rparen] {
+        MacroArgument.push(token);
+        MacroArgument
     }
-    ;
-
-NonEmptyMacroArgument(Vec<Token>)
-    : lexemes=MacroArgumentLexeme+ {
-        lexemes.into_iter().flatten().collect()
-    }
-    ;
-
-MacroArgumentLexeme(Vec<Token>)
-    : lparen! rparen! {
-        vec![Token::LeftParen, Token::RightParen]
-    }
-    | lparen! arguments=NonEmptyMacroArgumentList rparen! {
-        materialize_parenthesized_argument_list(arguments)
-    }
-    | token=[^comma lparen rparen] {
-        vec![token]
+    | MacroArgument lparen nested=$sep(MacroArgument, comma, +) rparen {
+        MacroArgument.push(lparen);
+        for (index, mut arg) in nested.into_iter().enumerate() {
+            if index != 0 {
+                MacroArgument.push(Token::Comma);
+            }
+            MacroArgument.append(&mut arg);
+        }
+        MacroArgument.push(rparen);
+        MacroArgument
     }
     ;

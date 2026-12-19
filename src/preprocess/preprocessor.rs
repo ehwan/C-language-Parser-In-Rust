@@ -6,6 +6,8 @@ use crate::token::Token;
 use super::context::*;
 use super::parser::PreprocessorParser;
 
+pub type Line = std::rc::Rc<dyn PreprocessedTokenLine>;
+
 pub trait PreprocessedTokenLine: Debug {
     fn emit(&self, ctx: &mut PreprocessorContext, parser: &PreprocessorParser) -> Vec<Token>;
 

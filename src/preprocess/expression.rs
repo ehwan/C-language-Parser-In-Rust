@@ -32,6 +32,8 @@ pub enum BinaryOperator {
     NotEqual,
 }
 
+pub type Expr = std::rc::Rc<dyn PreprocessorExpression>;
+
 pub trait PreprocessorExpression: Debug {
     fn eval(&self, ctx: &mut PreprocessorContext) -> i64;
 }
@@ -63,7 +65,7 @@ impl PreprocessorExpression for Defined {
 #[derive(Debug)]
 pub struct UnaryExpression {
     pub op: UnaryOperator,
-    pub src: Box<dyn PreprocessorExpression>,
+    pub src: Expr,
 }
 impl PreprocessorExpression for UnaryExpression {
     fn eval(&self, ctx: &mut PreprocessorContext) -> i64 {
@@ -85,8 +87,8 @@ impl PreprocessorExpression for UnaryExpression {
 #[derive(Debug)]
 pub struct BinaryExpression {
     pub op: BinaryOperator,
-    pub lhs: Box<dyn PreprocessorExpression>,
-    pub rhs: Box<dyn PreprocessorExpression>,
+    pub lhs: Expr,
+    pub rhs: Expr,
 }
 impl PreprocessorExpression for BinaryExpression {
     fn eval(&self, ctx: &mut PreprocessorContext) -> i64 {
@@ -165,9 +167,9 @@ impl PreprocessorExpression for BinaryExpression {
 
 #[derive(Debug)]
 pub struct ConditionalExpression {
-    pub cond: Box<dyn PreprocessorExpression>,
-    pub then_expr: Box<dyn PreprocessorExpression>,
-    pub else_expr: Box<dyn PreprocessorExpression>,
+    pub cond: Expr,
+    pub then_expr: Expr,
+    pub else_expr: Expr,
 }
 impl PreprocessorExpression for ConditionalExpression {
     fn eval(&self, ctx: &mut PreprocessorContext) -> i64 {

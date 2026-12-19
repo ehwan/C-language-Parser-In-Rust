@@ -1,6 +1,5 @@
 mod declarator;
 mod expression;
-// mod parser_lr;
 mod parser_lr_expanded;
 mod statement;
 
@@ -77,3 +76,81 @@ pub use statement::StmtReturn;
 pub use statement::StmtSwitch;
 pub use statement::StmtWhile;
 pub use statement::TranslationUnit;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preprocess::parser::PreprocessorParser;
+
+    fn parse(source: &str) -> Result<TranslationUnit, translation_unitParseError> {
+        let pp = PreprocessorParser::new();
+        let lines = pp.parse_lines(&pp.tokenize(source));
+        let mut ctx = translation_unitContext::default();
+        for token in pp.preprocess(&lines).into_iter().flatten() {
+            ctx.feed(token)?;
+        }
+        ctx.accept().map(|(unit, _)| unit)
+    }
+
+    #[test]
+    fn restores_typedef_after_a_shadowing_block() {
+        let unit = parse("typedef int T; int f() { { int T; T = 1; } T x; return (T)x; }").unwrap();
+        let Statement::FunctionDefinition(f) = &unit.statements[1] else {
+            panic!()
+        };
+        let Statement::Compound(body) = &*f.body else {
+            panic!()
+        };
+        assert!(matches!(
+            body.statements.as_slice(),
+            [
+                Statement::Compound(_),
+                Statement::Declaration(_),
+                Statement::Return(_)
+            ]
+        ));
+        assert!(parse("int f() { { typedef int Hidden; } Hidden x; }").is_err());
+    }
+
+    #[test]
+    fn parses_named_and_abstract_parameters_and_requires_a_fixed_parameter_before_ellipsis() {
+        let unit = parse("int f(int a[][3], int (*)(int), char *, ...);").unwrap();
+        let Statement::Declaration(decl) = &unit.statements[0] else {
+            panic!()
+        };
+        let Declarator::Function(f) = &*decl.inits.as_ref().unwrap()[0].declarator else {
+            panic!()
+        };
+        assert!(f.params.variadic);
+        let params = &f.params.params;
+        assert_eq!(params.len(), 3);
+        assert!(matches!(
+            params[0].declarator.as_deref(),
+            Some(Declarator::ArrayFixed(_))
+        ));
+        assert!(matches!(
+            params[1].declarator.as_deref(),
+            Some(Declarator::Function(_))
+        ));
+        assert!(matches!(
+            params[2].declarator.as_deref(),
+            Some(Declarator::Pointer(_))
+        ));
+        assert!(parse("int f(...);").is_err());
+        assert!(parse("int f(int,);").is_err());
+    }
+
+    #[test]
+    fn assignment_is_right_associative() {
+        let unit = parse("int result = a += b = c;").unwrap();
+        let Statement::Declaration(decl) = &unit.statements[0] else {
+            panic!()
+        };
+        let Some(Expression::Binary(outer)) = &decl.inits.as_ref().unwrap()[0].initializer else {
+            panic!()
+        };
+        assert!(matches!(outer.op, ExprBinaryOperator::AddAssign));
+        assert!(matches!(&*outer.rhs, Expression::Binary(inner)
+            if matches!(inner.op, ExprBinaryOperator::Assign(false))));
+    }
+}
